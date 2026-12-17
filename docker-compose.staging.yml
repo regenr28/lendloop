@@ -10,7 +10,7 @@ name: lendloop-staging
 
 services:
   n8n:
-    image: docker.n8n.io/n8nio/n8n:2.49.9
+    image: ghcr.io/n8n-io/n8n:2.49.9
     ports:
       - "127.0.0.1:5680:5678" # n8n editor for staging, on your computer only
     environment:
@@ -38,7 +38,7 @@ services:
     restart: unless-stopped
 
   n8n-runners:
-    image: docker.n8n.io/n8nio/runners:2.49.9
+    image: ghcr.io/n8n-io/runners:2.49.9
     env_file: ./secrets-staging/runners.env
     environment:
       N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679

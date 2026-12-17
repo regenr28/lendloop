@@ -41,7 +41,7 @@ services:
         condition: service_healthy
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:2.49.9
+    image: ghcr.io/n8n-io/n8n:2.49.9
     ports:
       - "127.0.0.1:5678:5678"
     environment:
@@ -76,7 +76,7 @@ services:
 
   n8n-runners:
     # Runs Code-node JavaScript in a separate container (n8n 2.x default).
-    image: docker.n8n.io/n8nio/runners:2.49.9
+    image: ghcr.io/n8n-io/runners:2.49.9
     env_file: ./secrets/runners.env # N8N_RUNNERS_AUTH_TOKEN, written by scripts/setup.sh
     environment:
       N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
