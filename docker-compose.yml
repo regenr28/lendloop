@@ -1,0 +1,94 @@
+# LendLoop local stack: self-hosted Convex (backend + dashboard) and n8n (+ its task runner).
+# Start with:  ./scripts/setup.sh   (first time)   or   docker compose up -d
+# Every port is bound to 127.0.0.1, so nothing is reachable from your network.
+# Pin images by digest for production (see README, "Production note").
+
+name: lendloop
+
+services:
+  backend:
+    image: ghcr.io/get-convex/convex-backend:latest
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    ports:
+      - "127.0.0.1:3210:3210" # API (the app talks to this)
+      - "127.0.0.1:3211:3211" # HTTP actions (n8n calls these)
+    volumes:
+      - convex-data:/convex/data
+    environment:
+      INSTANCE_NAME: lendloop
+      INSTANCE_SECRET: ${CONVEX_INSTANCE_SECRET:?run scripts/setup.sh first}
+      CONVEX_CLOUD_ORIGIN: http://127.0.0.1:3210
+      CONVEX_SITE_ORIGIN: http://127.0.0.1:3211
+      DISABLE_BEACON: "true"
+      REDACT_LOGS_TO_CLIENT: "true"
+      DO_NOT_REQUIRE_SSL: "true" # local only; use TLS in production
+    healthcheck:
+      test: curl -f http://localhost:3210/version
+      interval: 5s
+      start_period: 10s
+
+  dashboard:
+    image: ghcr.io/get-convex/convex-dashboard:latest
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    ports:
+      - "127.0.0.1:6791:6791"
+    environment:
+      NEXT_PUBLIC_DEPLOYMENT_URL: http://127.0.0.1:3210
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.49.9
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      # Code nodes read the two signing secrets through $env. Keep this container's environment
+      # to just what the workflows need: the high-value keys below come from files instead.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      CONVEX_SITE_URL: http://backend:3211
+      CONVEX_TO_N8N_SECRET: ${CONVEX_TO_N8N_SECRET:?run scripts/setup.sh first}
+      N8N_TO_CONVEX_SECRET: ${N8N_TO_CONVEX_SECRET:?run scripts/setup.sh first}
+      N8N_ENCRYPTION_KEY_FILE: /run/secrets/n8n_encryption_key
+      N8N_RUNNERS_MODE: external
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0
+      N8N_RUNNERS_AUTH_TOKEN_FILE: /run/secrets/n8n_runners_token
+      GENERIC_TIMEZONE: ${TZ:-Europe/London}
+      TZ: ${TZ:-Europe/London}
+      # Data minimisation: don't keep successful runs, prune the rest after 7 days.
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false" # local http only; true behind HTTPS
+    secrets:
+      - n8n_encryption_key
+      - n8n_runners_token
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  n8n-runners:
+    # Runs Code-node JavaScript in a separate container (n8n 2.x default).
+    image: docker.n8n.io/n8nio/runners:2.49.9
+    env_file: ./secrets/runners.env # N8N_RUNNERS_AUTH_TOKEN, written by scripts/setup.sh
+    environment:
+      N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+    depends_on:
+      - n8n
+
+secrets:
+  n8n_encryption_key:
+    file: ./secrets/n8n_encryption_key
+  n8n_runners_token:
+    file: ./secrets/n8n_runners_token
+
+volumes:
+  convex-data:
+  n8n-data:

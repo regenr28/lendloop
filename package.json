@@ -1,0 +1,50 @@
+{
+  "name": "lendloop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p convex",
+    "test": "vitest run",
+    "n8n:build": "node scripts/build-n8n.mjs",
+    "n8n:check": "node scripts/build-n8n.mjs --check",
+    "setup": "bash scripts/setup.sh",
+    "e2e": "playwright test --trace off",
+    "e2e:journeys": "playwright test -c playwright.journeys.config.ts",
+    "backup:data": "bash scripts/backup-data.sh"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1186.0",
+    "@clerk/nextjs": "^7.12.3",
+    "convex": "^1.51.1",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@clerk/backend": "^3.39.1",
+    "@clerk/testing": "^2.3.20",
+    "@edge-runtime/vm": "^5.0.0",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "convex-test": "^0.0.76",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "prettier": "^3.10.2",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=20.9"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}
