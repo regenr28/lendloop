@@ -42,7 +42,7 @@ A neighborhood tool-lending board. Neighbors list tools they rarely use, others 
 
 ## Quick start
 
-You need **Docker Desktop**, **Node.js 20.9+** and a free **Clerk** account. Everything else runs on your computer.
+You need **Docker Desktop**, **Node.js 22.12+ (24 LTS recommended)** and a free **Clerk** account. Everything else runs on your computer.
 
 ### 1. Create the Clerk app (5 minutes, one time)
 

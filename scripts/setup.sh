@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # LendLoop one-time setup. Safe to run again: it keeps what already exists.
-# Needs: Docker (with compose), Node.js 20+, openssl, and a free Clerk account.
+# Needs: Docker (with compose), Node.js 22.12+ (24 LTS recommended), openssl, and a free Clerk account.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,6 +11,8 @@ rand() { openssl rand -hex 32; }
 command -v docker >/dev/null || fail "Docker isn't installed. Get Docker Desktop from docker.com, start it, then run this again."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose isn't available. Update Docker Desktop, then run this again."
 command -v node >/dev/null || fail "Node.js isn't installed. Get the LTS version from nodejs.org, then run this again."
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>=24||(a===22&&b>=12)?0:1)' \
+  || fail "Node.js $(node -v) is too old. Install the LTS version (24) from nodejs.org, then run this again."
 command -v openssl >/dev/null || fail "openssl isn't installed."
 
 # set_var FILE NAME VALUE: replace or append NAME=VALUE without printing the value.

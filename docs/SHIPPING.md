@@ -65,14 +65,18 @@ The Clerk keys must be the **Development** ones: Clerk refuses test sign-ins on 
 ### 3. Staging Convex (Convex Cloud, free)
 
 1. Sign up at [convex.dev](https://convex.dev) and create a project named **lendloop-staging**. It is only for staging and the demo site; your local Docker Convex stays separate.
-2. Project **Settings → Deploy keys → Generate production deploy key**. Copy it for step 4 and step 5.
+2. Keep the deployment switcher on **Production** (this project's "production" is your staging), choose a region (US East), then **Settings → General → Deploy Keys → Create Deploy Key**. Make **two keys**, so each place gets only what it needs:
+   - **`vercel-deploy`**: tick only `deployment:deploy`. For Vercel (step 4). It can upload code, not read or change data.
+   - **`mac-staging-script`**: tick `deployment:deploy`, `deployment:env:view`, `deployment:env:write`, `deployment:functions:runInternalMutations`, `deployment:data:view`, `deployment:backups:create`, `deployment:backups:download`. For `staging-setup.sh` and backups (step 5); it stays in `.env.staging` on your computer.
+
+   Convex shows each key once: keep them in a private note until steps 4 and 5 are done, then delete the note. If a command stops with *"You do not have permission to perform this operation (deployment:…)"*, make a new key with that permission added.
 3. Note the **HTTP Actions URL** on the same settings page (ends in `.convex.site`) for step 5.
 
 ### 4. Vercel (free Hobby plan)
 
 1. Sign up at [vercel.com](https://vercel.com) with GitHub, **Add New → Project**, import `regenr28/lendloop`.
 2. Before deploying, add **Environment Variables** for **Production and Preview**:
-   - `CONVEX_DEPLOY_KEY` = the staging deploy key from step 3
+   - `CONVEX_DEPLOY_KEY` = the **`vercel-deploy`** key from step 3
    - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` = `pk_test_…`
    - `CLERK_SECRET_KEY` = `sk_test_…`
 3. Deploy. `vercel.json` makes each build deploy the Convex functions to staging first, then build the site against it.
@@ -88,7 +92,7 @@ Run the normal local setup once (`./scripts/setup.sh`, see README), then:
 ./scripts/staging-setup.sh
 ```
 
-It asks for the staging deploy key (hidden) and the HTTP Actions URL. Then it:
+It asks for the **`mac-staging-script`** key (hidden) and the HTTP Actions URL. Then it:
 
 1. Sets the staging Convex settings, without printing them.
 2. Deploys the functions and adds the demo neighbors.
@@ -170,7 +174,7 @@ While your computer is off, staging still works, but loan notifications wait in 
 |---|---|
 | A merged change broke the site | On the merged PR, click **Revert**. GitHub opens a pull request that undoes it; let the checks pass, then merge it. The revert also redeploys the previous Convex functions. |
 | The site must be fixed right now | Vercel → Deployments → the last good Production deployment → **Instant Rollback** (seconds). Then do the Revert above, because Vercel's rollback doesn't change the Convex functions. |
-| Data was damaged | Restore the backup from step 7. This replaces **all** data in staging: `CONVEX_DEPLOY_KEY=<staging key> npx convex import --replace-all backups/<file>.zip` |
+| Data was damaged | Restore the backup from step 7. This replaces **all** data in staging: `CONVEX_DEPLOY_KEY=<key> npx convex import --replace-all backups/<file>.zip`, with a one-off key that also has `deployment:backups:import` and `deployment:data:write` (delete it afterwards) |
 | Go back to a release | `git checkout -b restore-v1.0.0 v1.0.0`, then open a pull request from it. |
 | An n8n workflow change broke automations | The workflows are files in `n8n/workflows/` (built from `n8n/src/`). Revert the PR, then re-import: `./scripts/staging-setup.sh` (safe to re-run). |
 

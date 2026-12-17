@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LendLoop staging, one-time setup (safe to run again). See docs/SHIPPING.md first.
 # Connects the staging Convex (Convex Cloud) to a staging n8n on your computer, through a tunnel.
-# Needs: Docker, Node.js 20.9+, openssl, and scripts/setup.sh run once before (for npm packages).
+# Needs: Docker, Node.js 22.12+, openssl, and scripts/setup.sh run once before (for npm packages).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -26,9 +26,10 @@ command -v docker >/dev/null || fail "Docker isn't installed or isn't running."
 say "1/5 Staging settings (.env.staging, private to you)"
 touch .env.staging; chmod 600 .env.staging
 if [[ -z "$(get_var .env.staging CONVEX_DEPLOY_KEY)" ]]; then
-  echo "Convex dashboard > your staging project > Settings > Deploy keys > Generate a production deploy key."
+  echo "Use the deploy key made for this script (Convex > staging project > Production > Settings > Deploy Keys)."
   read -r -s -p "Staging deploy key (typing is hidden): " v; echo
-  [[ "$v" == prod:* ]] || fail "That doesn't look like a production deploy key (it starts with prod:)."
+  [[ -n "$v" ]] || fail "Nothing was pasted. Run this again and paste the deploy key."
+  [[ "$v" != dev:* && "$v" != preview:* ]] || fail "That's a development or preview key. Use a key from the staging project's Production deployment."
   set_var .env.staging CONVEX_DEPLOY_KEY "$v"
 fi
 if [[ -z "$(get_var .env.staging STAGING_CONVEX_SITE_URL)" ]]; then
