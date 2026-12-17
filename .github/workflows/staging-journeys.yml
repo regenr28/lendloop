@@ -1,0 +1,59 @@
+name: Staging journeys
+
+# Runs the end-to-end user journeys (real sign-in, every button) against the staging preview that
+# Vercel builds for each pull request. Triggered when Vercel reports the preview is ready.
+#
+# Security notes:
+# - Only for Vercel *Preview* deployments of this repository's own branches.
+# - Uses the Clerk *Development* keys only (Clerk refuses testing tokens for production keys).
+# - Secrets: CLERK_DEV_PUBLISHABLE_KEY, CLERK_DEV_SECRET_KEY, VERCEL_AUTOMATION_BYPASS_SECRET.
+# - Pinned actions, read-only token, install scripts disabled.
+
+on:
+  deployment_status:
+
+permissions: {}
+
+concurrency:
+  # One shared staging backend: never run two journey runs at the same time.
+  group: staging-journeys
+  cancel-in-progress: false
+
+jobs:
+  journeys:
+    name: Staging journeys
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      startsWith(github.event.deployment.environment, 'Preview')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      E2E_BASE_URL: ${{ github.event.deployment_status.environment_url }}
+      CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_DEV_PUBLISHABLE_KEY }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_DEV_SECRET_KEY }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      CLERK_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.deployment.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: User journeys on the staging preview
+        run: npm run e2e:journeys
+      - name: Keep the report, screenshots and traces when a journey fails
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journeys-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

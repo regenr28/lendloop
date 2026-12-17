@@ -1,0 +1,73 @@
+# LendLoop staging automations: n8n on your computer, reachable by the staging Convex (in the cloud)
+# through a Cloudflare quick tunnel. Start it with scripts/staging-setup.sh, not by hand.
+#
+#   Convex Cloud (staging) --HTTPS--> trycloudflare.com tunnel --> webhook gate --> n8n
+#   n8n --HTTPS--> Convex Cloud (staging) for overdue loans and write-backs
+#
+# Separate from the local stack (own project name, volume, secrets and ports), so local data and
+# staging data never mix. Pin images by digest for production (see PRODUCTION.md).
+name: lendloop-staging
+
+services:
+  n8n:
+    image: ghcr.io/n8n-io/n8n:2.49.9
+    ports:
+      - "127.0.0.1:5680:5678" # n8n editor for staging, on your computer only
+    environment:
+      CONVEX_SITE_URL: ${STAGING_CONVEX_SITE_URL:?run scripts/staging-setup.sh first}
+      CONVEX_TO_N8N_SECRET: ${CONVEX_TO_N8N_SECRET:?run scripts/staging-setup.sh first}
+      N8N_TO_CONVEX_SECRET: ${N8N_TO_CONVEX_SECRET:?run scripts/staging-setup.sh first}
+      N8N_ENCRYPTION_KEY_FILE: /run/secrets/n8n_encryption_key
+      N8N_RUNNERS_MODE: external
+      N8N_RUNNERS_AUTH_TOKEN_FILE: /run/secrets/n8n_runners_token
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false" # the staging editor is on http://localhost only
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
+      GENERIC_TIMEZONE: ${TZ:-America/New_York}
+    secrets:
+      - n8n_encryption_key
+      - n8n_runners_token
+    volumes:
+      - n8n-staging-data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    restart: unless-stopped
+
+  n8n-runners:
+    image: ghcr.io/n8n-io/runners:2.49.9
+    env_file: ./secrets-staging/runners.env
+    environment:
+      N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+    depends_on:
+      - n8n
+    restart: unless-stopped
+
+  gate:
+    image: caddy:2-alpine
+    volumes:
+      - ./n8n/webhook-gate/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - n8n
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    # A "quick tunnel": no Cloudflare account needed, but the address changes every time it starts.
+    # scripts/staging-tunnel.sh reads the new address and gives it to the staging Convex.
+    command: tunnel --no-autoupdate --url http://gate:8080
+    depends_on:
+      - gate
+    restart: unless-stopped
+
+secrets:
+  n8n_encryption_key:
+    file: ./secrets-staging/n8n_encryption_key
+  n8n_runners_token:
+    file: ./secrets-staging/n8n_runners_token
+
+volumes:
+  n8n-staging-data:

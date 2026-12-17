@@ -1,0 +1,18 @@
+# Webhook gate for staging. The public tunnel points here, never at n8n itself, so the internet
+# can reach exactly one thing: POST /webhook/lendloop-loan-events (and n8n still checks its HMAC
+# signature). The n8n editor, its API and every other webhook stay private.
+:8080 {
+	request_body {
+		max_size 64KB
+	}
+	@loanEvents {
+		method POST
+		path /webhook/lendloop-loan-events
+	}
+	handle @loanEvents {
+		reverse_proxy n8n:5678
+	}
+	handle {
+		respond 404
+	}
+}

@@ -1,0 +1,235 @@
+{
+  "id": "lendloopOverdue1",
+  "name": "LendLoop: daily overdue reminders",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrors01",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "nodes": [
+    {
+      "id": "b1",
+      "name": "Every day at 9:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b2",
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// ---- LendLoop signing helpers (inlined into each n8n Code node by scripts/build-n8n.mjs) ----\n// Pure JavaScript HMAC-SHA256, so the Code node needs no extra modules (works with the\n// default n8n task runner, no NODE_FUNCTION_ALLOW_BUILTIN). Same scheme as convex/lib/hmac.ts:\n//   signed string: v1.{timestamp}.{requestId}.{METHOD}.{path}.{rawBody}\n//   headers:       x-lendloop-timestamp, x-lendloop-request-id, x-lendloop-signature: v1=<hex>\nconst LL_MAX_SKEW_MS = 5 * 60 * 1000;\nconst LL_K = [\n  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,\n  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,\n  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,\n  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,\n  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,\n  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,\n  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,\n  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,\n];\nfunction llSha256(bytes) {\n  const l = bytes.length;\n  const padded = new Uint8Array(((l + 9 + 63) >> 6) << 6);\n  padded.set(bytes);\n  padded[l] = 0x80;\n  const bits = l * 8;\n  const dv = new DataView(padded.buffer);\n  dv.setUint32(padded.length - 8, Math.floor(bits / 0x100000000));\n  dv.setUint32(padded.length - 4, bits >>> 0);\n  const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];\n  const w = new Array(64);\n  for (let off = 0; off < padded.length; off += 64) {\n    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);\n    for (let i = 16; i < 64; i++) {\n      const a = w[i - 15], b = w[i - 2];\n      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);\n      const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;\n    }\n    let [A, B, C, D, E, F, G, H] = h;\n    for (let i = 0; i < 64; i++) {\n      const S1 = ((E >>> 6) | (E << 26)) ^ ((E >>> 11) | (E << 21)) ^ ((E >>> 25) | (E << 7));\n      const t1 = (H + S1 + ((E & F) ^ (~E & G)) + LL_K[i] + w[i]) | 0;\n      const S0 = ((A >>> 2) | (A << 30)) ^ ((A >>> 13) | (A << 19)) ^ ((A >>> 22) | (A << 10));\n      const t2 = (S0 + ((A & B) ^ (A & C) ^ (B & C))) | 0;\n      H = G; G = F; F = E; E = (D + t1) | 0; D = C; C = B; B = A; A = (t1 + t2) | 0;\n    }\n    h[0] = (h[0] + A) | 0; h[1] = (h[1] + B) | 0; h[2] = (h[2] + C) | 0; h[3] = (h[3] + D) | 0;\n    h[4] = (h[4] + E) | 0; h[5] = (h[5] + F) | 0; h[6] = (h[6] + G) | 0; h[7] = (h[7] + H) | 0;\n  }\n  const out = new Uint8Array(32);\n  const odv = new DataView(out.buffer);\n  h.forEach((v, i) => odv.setUint32(i * 4, v >>> 0));\n  return out;\n}\nfunction llHmacHex(secret, message) {\n  const enc = new TextEncoder();\n  let key = enc.encode(secret);\n  if (key.length > 64) key = llSha256(key);\n  const k = new Uint8Array(64);\n  k.set(key);\n  const msg = enc.encode(message);\n  const inner = new Uint8Array(64 + msg.length);\n  const outer = new Uint8Array(64 + 32);\n  for (let i = 0; i < 64; i++) { inner[i] = k[i] ^ 0x36; outer[i] = k[i] ^ 0x5c; }\n  inner.set(msg, 64);\n  outer.set(llSha256(inner), 64);\n  return Array.from(llSha256(outer), (b) => b.toString(16).padStart(2, '0')).join('');\n}\nfunction llSafeEqual(a, b) {\n  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;\n  let diff = 0;\n  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);\n  return diff === 0;\n}\nfunction llCanonical(ts, id, method, path, body) {\n  return `v1.${ts}.${id}.${method.toUpperCase()}.${path}.${body}`;\n}\nfunction llRequestId() {\n  const r = () => Math.random().toString(16).slice(2, 10);\n  return `${Date.now().toString(16)}-${r()}-${r()}`;\n}\nfunction llSign(secret, method, path, body, requestId) {\n  if (!secret || secret.length < 32) throw new Error('Signing secret is missing or shorter than 32 characters');\n  const ts = String(Date.now());\n  const id = requestId || llRequestId();\n  return {\n    'x-lendloop-timestamp': ts,\n    'x-lendloop-request-id': id,\n    'x-lendloop-signature': 'v1=' + llHmacHex(secret, llCanonical(ts, id, method, path, body)),\n  };\n}\nfunction llVerify(secret, headers, method, paths, body, now) {\n  if (!secret || secret.length < 32) return { ok: false, reason: 'no_secret' };\n  const ts = headers['x-lendloop-timestamp'];\n  const id = headers['x-lendloop-request-id'];\n  const sig = headers['x-lendloop-signature'];\n  if (!ts || !id || typeof sig !== 'string' || !sig.startsWith('v1=')) return { ok: false, reason: 'missing_headers' };\n  if (!/^\\d{10,16}$/.test(ts) || String(id).length > 100) return { ok: false, reason: 'bad_timestamp' };\n  if (Math.abs((now || Date.now()) - Number(ts)) > LL_MAX_SKEW_MS) return { ok: false, reason: 'stale' };\n  for (const p of paths) {\n    if (llSafeEqual(llHmacHex(secret, llCanonical(ts, id, method, p, body)), sig.slice(3))) return { ok: true, requestId: id };\n  }\n  return { ok: false, reason: 'bad_signature' };\n}\n// ---- end of signing helpers ----\n\n// Sign the request for today's overdue loans. Secret: N8N_TO_CONVEX_SECRET environment variable.\nreturn [{ json: { headers: llSign($env.N8N_TO_CONVEX_SECRET, 'GET', '/n8n/overdue-loans', '') } }];\n"
+      }
+    },
+    {
+      "id": "b3",
+      "name": "Get overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/overdue-loans",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.headers['x-lendloop-timestamp'] }}"
+            },
+            {
+              "name": "x-lendloop-request-id",
+              "value": "={{ $json.headers['x-lendloop-request-id'] }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.headers['x-lendloop-signature'] }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "b4",
+      "name": "One item per loan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One item per overdue loan. An empty list ends the run quietly.\nconst loans = ($input.first().json.loans || []);\nreturn loans.map((loan) => ({ json: loan }));\n"
+      }
+    },
+    {
+      "id": "b5",
+      "name": "Send reminder (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Send a friendly reminder (mock). Swap for an email/SMS/push node.\n// Returns one item per loan with the result to write back to Convex.\nreturn $input.all().map((item) => {\n  const l = item.json;\n  const days = l.daysOverdue === 1 ? '1 day' : `${l.daysOverdue} days`;\n  const message = `Hi ${l.borrower.firstName}, a friendly reminder: the ${l.tool.name} was due back ${days} ago. Please return it when you can.`;\n  const sent = true; // a real channel would set this from its result\n  return { json: { loanId: l.loanId, reminderDate: l.reminderDate, status: sent ? 'sent' : 'failed', mockMessage: message } };\n});\n"
+      }
+    },
+    {
+      "id": "b6",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// ---- LendLoop signing helpers (inlined into each n8n Code node by scripts/build-n8n.mjs) ----\n// Pure JavaScript HMAC-SHA256, so the Code node needs no extra modules (works with the\n// default n8n task runner, no NODE_FUNCTION_ALLOW_BUILTIN). Same scheme as convex/lib/hmac.ts:\n//   signed string: v1.{timestamp}.{requestId}.{METHOD}.{path}.{rawBody}\n//   headers:       x-lendloop-timestamp, x-lendloop-request-id, x-lendloop-signature: v1=<hex>\nconst LL_MAX_SKEW_MS = 5 * 60 * 1000;\nconst LL_K = [\n  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,\n  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,\n  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,\n  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,\n  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,\n  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,\n  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,\n  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,\n];\nfunction llSha256(bytes) {\n  const l = bytes.length;\n  const padded = new Uint8Array(((l + 9 + 63) >> 6) << 6);\n  padded.set(bytes);\n  padded[l] = 0x80;\n  const bits = l * 8;\n  const dv = new DataView(padded.buffer);\n  dv.setUint32(padded.length - 8, Math.floor(bits / 0x100000000));\n  dv.setUint32(padded.length - 4, bits >>> 0);\n  const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];\n  const w = new Array(64);\n  for (let off = 0; off < padded.length; off += 64) {\n    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);\n    for (let i = 16; i < 64; i++) {\n      const a = w[i - 15], b = w[i - 2];\n      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);\n      const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;\n    }\n    let [A, B, C, D, E, F, G, H] = h;\n    for (let i = 0; i < 64; i++) {\n      const S1 = ((E >>> 6) | (E << 26)) ^ ((E >>> 11) | (E << 21)) ^ ((E >>> 25) | (E << 7));\n      const t1 = (H + S1 + ((E & F) ^ (~E & G)) + LL_K[i] + w[i]) | 0;\n      const S0 = ((A >>> 2) | (A << 30)) ^ ((A >>> 13) | (A << 19)) ^ ((A >>> 22) | (A << 10));\n      const t2 = (S0 + ((A & B) ^ (A & C) ^ (B & C))) | 0;\n      H = G; G = F; F = E; E = (D + t1) | 0; D = C; C = B; B = A; A = (t1 + t2) | 0;\n    }\n    h[0] = (h[0] + A) | 0; h[1] = (h[1] + B) | 0; h[2] = (h[2] + C) | 0; h[3] = (h[3] + D) | 0;\n    h[4] = (h[4] + E) | 0; h[5] = (h[5] + F) | 0; h[6] = (h[6] + G) | 0; h[7] = (h[7] + H) | 0;\n  }\n  const out = new Uint8Array(32);\n  const odv = new DataView(out.buffer);\n  h.forEach((v, i) => odv.setUint32(i * 4, v >>> 0));\n  return out;\n}\nfunction llHmacHex(secret, message) {\n  const enc = new TextEncoder();\n  let key = enc.encode(secret);\n  if (key.length > 64) key = llSha256(key);\n  const k = new Uint8Array(64);\n  k.set(key);\n  const msg = enc.encode(message);\n  const inner = new Uint8Array(64 + msg.length);\n  const outer = new Uint8Array(64 + 32);\n  for (let i = 0; i < 64; i++) { inner[i] = k[i] ^ 0x36; outer[i] = k[i] ^ 0x5c; }\n  inner.set(msg, 64);\n  outer.set(llSha256(inner), 64);\n  return Array.from(llSha256(outer), (b) => b.toString(16).padStart(2, '0')).join('');\n}\nfunction llSafeEqual(a, b) {\n  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;\n  let diff = 0;\n  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);\n  return diff === 0;\n}\nfunction llCanonical(ts, id, method, path, body) {\n  return `v1.${ts}.${id}.${method.toUpperCase()}.${path}.${body}`;\n}\nfunction llRequestId() {\n  const r = () => Math.random().toString(16).slice(2, 10);\n  return `${Date.now().toString(16)}-${r()}-${r()}`;\n}\nfunction llSign(secret, method, path, body, requestId) {\n  if (!secret || secret.length < 32) throw new Error('Signing secret is missing or shorter than 32 characters');\n  const ts = String(Date.now());\n  const id = requestId || llRequestId();\n  return {\n    'x-lendloop-timestamp': ts,\n    'x-lendloop-request-id': id,\n    'x-lendloop-signature': 'v1=' + llHmacHex(secret, llCanonical(ts, id, method, path, body)),\n  };\n}\nfunction llVerify(secret, headers, method, paths, body, now) {\n  if (!secret || secret.length < 32) return { ok: false, reason: 'no_secret' };\n  const ts = headers['x-lendloop-timestamp'];\n  const id = headers['x-lendloop-request-id'];\n  const sig = headers['x-lendloop-signature'];\n  if (!ts || !id || typeof sig !== 'string' || !sig.startsWith('v1=')) return { ok: false, reason: 'missing_headers' };\n  if (!/^\\d{10,16}$/.test(ts) || String(id).length > 100) return { ok: false, reason: 'bad_timestamp' };\n  if (Math.abs((now || Date.now()) - Number(ts)) > LL_MAX_SKEW_MS) return { ok: false, reason: 'stale' };\n  for (const p of paths) {\n    if (llSafeEqual(llHmacHex(secret, llCanonical(ts, id, method, p, body)), sig.slice(3))) return { ok: true, requestId: id };\n  }\n  return { ok: false, reason: 'bad_signature' };\n}\n// ---- end of signing helpers ----\n\n// Sign each write-back. The body is sent byte-for-byte as signed.\n// Idempotent on the Convex side: one row per loan per day, and \"sent\" is never downgraded.\nreturn $input.all().map((item) => {\n  const rawBody = JSON.stringify({\n    loanId: item.json.loanId,\n    reminderDate: item.json.reminderDate,\n    status: item.json.status,\n    runId: String($execution.id),\n  });\n  return { json: { rawBody, headers: llSign($env.N8N_TO_CONVEX_SECRET, 'POST', '/n8n/reminders', rawBody) } };\n});\n"
+      }
+    },
+    {
+      "id": "b7",
+      "name": "Save result in Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/reminders",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.headers['x-lendloop-timestamp'] }}"
+            },
+            {
+              "name": "x-lendloop-request-id",
+              "value": "={{ $json.headers['x-lendloop-request-id'] }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.headers['x-lendloop-signature'] }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.rawBody }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every day at 9:00": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "Get overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get overdue loans": {
+      "main": [
+        [
+          {
+            "node": "One item per loan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per loan": {
+      "main": [
+        [
+          {
+            "node": "Send reminder (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder (mock)": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "Save result in Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

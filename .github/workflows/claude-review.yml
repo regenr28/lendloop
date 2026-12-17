@@ -1,0 +1,65 @@
+name: Claude review
+
+# AI code review on every pull request, posted as comments on the PR (a public record).
+# A person still reads the review and decides; this is a helper, not the gatekeeper.
+#
+# Security notes:
+# - Needs the repository secret ANTHROPIC_API_KEY (Settings > Secrets and variables > Actions).
+# - `pull_request` (never `pull_request_target`): pull requests from forks get no secrets, and the
+#   job is skipped for them, so outsiders can't spend the key or steer the reviewer.
+# - Uses the workflow's own short-lived token (no GitHub App, no personal token), limited to
+#   reading code and commenting on pull requests.
+# - Claude may only read the diff and post comments: no shell, no edits, no pushes.
+# - Pinned to a full commit SHA (Dependabot keeps it current).
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+permissions: {}
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Claude review
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: anthropics/claude-code-action@e64b670fe3349ddab6c8e02eb5d8fa3abfa981ae # v1.0.298
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          track_progress: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            You are reviewing a pull request for LendLoop, a neighborhood tool-lending app
+            (Next.js App Router, Clerk, Convex, n8n). Read the diff and the files it touches.
+            Report only real problems, most serious first:
+
+            1. Security and privacy: every Convex query/mutation must check the signed-in user and
+               their role itself (never trust the client); pickup details and coordinates must never
+               reach someone who shouldn't see them; no secrets in code, logs or the n8n JSON;
+               HMAC signing between Convex and n8n intact.
+            2. Correctness: loan rules (dates, overlap, trust ladder, far-request rule), edge cases,
+               race conditions, error handling.
+            3. Tests: new behavior covered in convex/*.test.ts or e2e/; say which test is missing.
+            4. Accessibility and plain-language UI copy for non-technical neighbors.
+
+            Use inline comments for specific lines. Finish with one summary comment that has a
+            verdict line: "Looks good to merge", "Merge after small fixes" or "Needs changes".
+            Don't comment on style that lint already enforces. Don't praise.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
